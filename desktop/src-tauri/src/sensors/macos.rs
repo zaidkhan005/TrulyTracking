@@ -129,7 +129,7 @@ fn attribute_bool(element: AXUIElementRef, name: &str) -> Option<bool> {
 }
 
 fn attribute_array(element: AXUIElementRef, name: &str) -> Option<Vec<CFTypeRef>> {
-    let value = copy_attribute(element, name)?;
+    let mut value = copy_attribute(element, name)?;
     unsafe {
         if CFGetTypeID(value) != CFArrayGetTypeID() {
             CFRelease(value);

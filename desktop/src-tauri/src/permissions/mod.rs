@@ -345,6 +345,7 @@ pub fn relaunch() -> Result<(), PermissionError> {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
+    use std::path::PathBuf;
 
     #[link(name = "ApplicationServices", kind = "framework")]
     extern "C" {

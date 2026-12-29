@@ -1,0 +1,5 @@
+﻿rule_key,type,label,soft_cap_min_per_hr,updated_utc
+chatgpt.com,domain,Utility,15,2026-01-10T06:00:00.000Z
+docs.google.com,domain,Study,0,2026-01-10T06:00:00.000Z
+youtube.com,domain,Distraction,0,2026-01-10T06:00:00.000Z
+youtu.be,domain,Distraction,0,2026-01-10T06:00:00.000Z

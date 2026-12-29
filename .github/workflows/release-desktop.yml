@@ -1,0 +1,183 @@
+name: Release Desktop (permanent-key signed updater artifacts)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Desktop ${{ matrix.platform_key }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: macos-14
+            target: aarch64-apple-darwin
+            platform_key: darwin-aarch64
+            asset: focusledger-darwin-aarch64
+          - os: macos-13
+            target: x86_64-apple-darwin
+            platform_key: darwin-x86_64
+            asset: focusledger-darwin-x86_64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            platform_key: windows-x86_64
+            asset: focusledger-windows-x86_64.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Build frontend
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build
+
+      - name: Updater signing key gate
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          PUBLIC: ${{ secrets.FOCUSLEDGER_UPDATER_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$KEY" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY is not configured"; exit 1; }
+          test -n "$PASSWORD" || { echo "::error::TAURI_SIGNING_PRIVATE_KEY_PASSWORD is not configured"; exit 1; }
+          test -n "$PUBLIC" || { echo "::error::FOCUSLEDGER_UPDATER_PUBLIC_KEY is not configured"; exit 1; }
+          mkdir -p release
+          printf '%s' "$KEY" > "$RUNNER_TEMP/focusledger.key"
+
+      - name: macOS certificate fingerprint gate
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          EXPECTED: ${{ secrets.MACOS_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          test -n "$P12_BASE64" || { echo "::error::MACOS_CERTIFICATE_P12_BASE64 is not configured"; exit 1; }
+          test -n "$EXPECTED" || { echo "::error::MACOS_CERT_SHA256 is not configured"; exit 1; }
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          openssl pkcs12 -in "$RUNNER_TEMP/cert.p12" -clcerts -nokeys -passin "pass:$P12_PASSWORD" -out "$RUNNER_TEMP/cert.pem"
+          ACTUAL=$(openssl x509 -in "$RUNNER_TEMP/cert.pem" -noout -fingerprint -sha256 | awk -F= '{print $2}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          EXPECTED_NORM=$(echo "$EXPECTED" | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$EXPECTED_NORM" ]; then
+            echo "::error::macOS signing certificate fingerprint mismatch. Refusing to build an update that cannot install in place."
+            echo "expected=$EXPECTED_NORM actual=$ACTUAL"
+            exit 1
+          fi
+          SUBJECT=$(openssl x509 -in "$RUNNER_TEMP/cert.pem" -noout -subject -nameopt multiline | awk -F' = ' '/^[[:space:]]*commonName/{print $2; exit}')
+          test -n "$SUBJECT" || { echo "::error::certificate has no common name"; exit 1; }
+          echo "APPLE_SIGNING_IDENTITY=$SUBJECT" >> "$GITHUB_ENV"
+          echo "SHA-256: $ACTUAL ($SUBJECT)"
+
+      - name: Build Tauri desktop app
+        working-directory: desktop
+        env:
+          FOCUSLEDGER_UPDATER_PUBLIC_KEY: ${{ secrets.FOCUSLEDGER_UPDATER_PUBLIC_KEY }}
+          FOCUSLEDGER_GOOGLE_CLIENT_ID: ${{ secrets.FOCUSLEDGER_GOOGLE_CLIENT_ID }}
+          APPLE_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          FOCUSLEDGER_MACOS_SIGNING_IDENTITY: ${{ env.APPLE_SIGNING_IDENTITY }}
+        # Release builds use `desktop-shell` only. Add `,camera` here only after the
+        # "Cargo check with the Tauri shell and camera features" step in ci.yml is
+        # green on both macOS and Windows.
+        run: npx tauri build --target ${{ matrix.target }} --features desktop-shell
+
+      - name: Verify macOS app signature matches the permanent certificate
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/FocusLedger.app"
+          test -d "$APP" || { echo "::error::Built app bundle is missing"; exit 1; }
+          codesign --verify --deep --strict "$APP"
+          codesign -dv --verbose=4 "$APP" 2> "$RUNNER_TEMP/codesign.txt" || true
+          cat "$RUNNER_TEMP/codesign.txt"
+          grep -F "Authority=$APPLE_SIGNING_IDENTITY" "$RUNNER_TEMP/codesign.txt" > /dev/null \
+            || { echo "::error::Built app is not signed with the permanent certificate"; exit 1; }
+
+      - name: Stage updater binary and sign with the permanent updater key
+        shell: bash
+        env:
+          KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          BIN="desktop/src-tauri/target/${{ matrix.target }}/release/focusledger"
+          if [ "$RUNNER_OS" = "Windows" ]; then BIN="$BIN.exe"; fi
+          test -f "$BIN" || { echo "::error::Release binary is missing: $BIN"; exit 1; }
+          STAGED="$RUNNER_TEMP/${{ matrix.asset }}"
+          cp "$BIN" "$STAGED"
+          (cd desktop && ./node_modules/.bin/tauri signer sign -f "$RUNNER_TEMP/focusledger.key" -p "$KEY_PASSWORD" "$STAGED")
+          test -s "$STAGED.sig" || { echo "::error::Updater signature was not produced"; exit 1; }
+          echo "$STAGED" > "$RUNNER_TEMP/staged.path"
+          node desktop/scripts/updater-fragment.mjs \
+            --version "$VERSION" \
+            --platform "${{ matrix.platform_key }}" \
+            --asset "${{ matrix.asset }}" \
+            --signature-file "$STAGED.sig" \
+            --out "desktop/release-fragment.json"
+          sha256sum "$STAGED" 2>/dev/null | awk '{print $1}' > /dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform_key }}
+          path: |
+            ${{ runner.temp }}/${{ matrix.asset }}
+            ${{ runner.temp }}/${{ matrix.asset }}.sig
+            desktop/release-fragment.json
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release with latest.json
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloaded
+
+      - name: Merge updater manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p publish
+          find downloaded -type f ! -name '*.json' -exec cp {} publish/ \;
+          node desktop/scripts/merge-updater-manifest.mjs downloaded publish/latest.json
+          grep -q "\"version\": \"$VERSION\"" publish/latest.json || {
+            echo "::error::latest.json version does not match tag $GITHUB_REF_NAME"
+            exit 1
+          }
+          ls -la publish
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            publish/focusledger-*
+            publish/focusledger-*.sig
+            publish/latest.json

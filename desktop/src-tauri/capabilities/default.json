@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Main and overlay windows: core window controls only. No filesystem, shell, or HTTP plugins are exposed to the webview; the UI talks to the local FocusLedger server on 127.0.0.1:4321.",
+  "windows": ["main", "overlay*"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-close",
+    "core:window:allow-set-focus",
+    "core:window:allow-show",
+    "core:window:allow-hide"
+  ]
+}

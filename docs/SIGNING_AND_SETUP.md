@@ -180,10 +180,11 @@ both files, commit, then tag `v0.1.1`, `v0.2.0`, and so on.
 The presence engine is compiled only with the `camera` Cargo feature. `ci.yml`
 checks it in the `camera` job (Linux tests) and in the `desktop-shell` job
 (`cargo check --features "desktop-shell,camera"` on macOS and Windows).
-Release builds in `release-desktop.yml` use `--features desktop-shell` only.
-Add `,camera` there only after that macOS/Windows check is green. The Tauri
-shell needs `desktop-shell` on the command line because the feature is not a
-default.
+That macOS/Windows check passed (CI run 52461771345), so release builds in
+`release-desktop.yml` now use `--features desktop-shell,camera`. If the check
+ever fails again, set the release build back to `--features desktop-shell`.
+The Tauri shell needs `desktop-shell` on the command line because the feature
+is not a default.
 
 Runtime knobs (environment of the desktop process):
 

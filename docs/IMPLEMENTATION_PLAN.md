@@ -124,10 +124,9 @@ torso/person detector via ort, micro-motion fallback, shell daemon wiring,
 which logs `away_break` intervals with source `live_camera` and pauses or
 resumes the Clean Player) compiles with `desktop-shell,camera` on Linux and its
 unit tests pass (122 with the feature). It has not been run with a real camera
-or a real ONNX model file in this sandbox. CI now runs
-`cargo check --features "desktop-shell,camera"` on macOS and Windows, but that
-check has not run on GitHub yet. Release builds stay on `desktop-shell` only
-until it is green.
+or a real ONNX model file in this sandbox. CI runs
+`cargo check --features "desktop-shell,camera"` on macOS and Windows and it
+passed (CI run 52461771345), so release builds use `desktop-shell,camera`.
 - Live Google Drive OAuth/upload/restore with a real client id.
 - `release-desktop.yml` needs the secrets listed in
   [SIGNING_AND_SETUP.md](SIGNING_AND_SETUP.md); no tagged release has run yet.

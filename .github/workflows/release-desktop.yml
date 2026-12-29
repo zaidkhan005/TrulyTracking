@@ -98,10 +98,10 @@ jobs:
           APPLE_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           FOCUSLEDGER_MACOS_SIGNING_IDENTITY: ${{ env.APPLE_SIGNING_IDENTITY }}
-        # Release builds use `desktop-shell` only. Add `,camera` here only after the
-        # "Cargo check with the Tauri shell and camera features" step in ci.yml is
-        # green on both macOS and Windows.
-        run: npx tauri build --target ${{ matrix.target }} --features desktop-shell
+        # The "Cargo check with the Tauri shell and camera features" step in
+        # ci.yml passed on macOS and Windows (CI run 52461771345), so releases
+        # now ship the camera presence feature.
+        run: npx tauri build --target ${{ matrix.target }} --features desktop-shell,camera
 
       - name: Verify macOS app signature matches the permanent certificate
         if: runner.os == 'macOS'

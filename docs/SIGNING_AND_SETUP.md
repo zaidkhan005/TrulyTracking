@@ -86,6 +86,95 @@ permanent identity is unavailable on that machine. Without
 `FOCUSLEDGER_UPDATER_PUBLIC_KEY` embedded, the updater refuses to install and
 the tray item says so.
 
+## Publishing the first tagged release, step by step
+
+A `v*` tag starts two workflows: `Release Desktop` and `Release Android`.
+Both read their secrets from the repository. Do the steps below in order.
+
+### Step 1: Make the keys on an offline machine
+
+1. Updater keypair: `npx @tauri-apps/cli signer generate -w ~/.tauri/focusledger.key`.
+   Keep `focusledger.key` and its password safe forever: every future update
+   must be signed with this same key.
+2. macOS certificate: make a code-signing certificate in Keychain Access
+   (Certificate Assistant → Create a Certificate → Code Signing), then export
+   it as `focusledger-macos.p12` with a password. Get its SHA-256 fingerprint:
+   `openssl pkcs12 -in focusledger-macos.p12 -clcerts -nokeys -passin pass:PASSWORD | openssl x509 -noout -fingerprint -sha256`.
+   Base64 of the file: `base64 -w0 focusledger-macos.p12 > focusledger-macos.p12.b64`
+   (on macOS use `base64 -i focusledger-macos.p12 -o focusledger-macos.p12.b64`).
+3. Android keystore: run the `keytool` commands in "One-time Android signing
+   setup" above.
+
+### Step 2: Add the secrets in GitHub
+
+1. Open `https://github.com/zaidkhan005/TrulyTracking`.
+2. Click **Settings** → **Secrets and variables** → **Actions**.
+3. Click **New repository secret** for each row below. Type the exact name,
+   paste the value, click **Add secret**.
+
+| Secret name | Value to paste |
+| --- | --- |
+| `TAURI_SIGNING_PRIVATE_KEY` | all text in `~/.tauri/focusledger.key` (including the BEGIN/END lines) |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | the password you set for the updater key |
+| `FOCUSLEDGER_UPDATER_PUBLIC_KEY` | all text in `~/.tauri/focusledger.key.pub` (one line) |
+| `MACOS_CERTIFICATE_P12_BASE64` | contents of `focusledger-macos.p12.b64` (one long line) |
+| `MACOS_CERTIFICATE_PASSWORD` | password of the `.p12` file |
+| `MACOS_CERT_SHA256` | SHA-256 fingerprint from step 1 (colons are fine) |
+| `ANDROID_KEYSTORE_BASE64` | contents of `focusledger-release.jks.b64` |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore password |
+| `ANDROID_KEY_ALIAS` | `focusledger` |
+| `ANDROID_KEY_PASSWORD` | key password |
+| `ANDROID_CERT_SHA256` | SHA-256 fingerprint printed by `keytool -list -v` (hex without colons) |
+| `FOCUSLEDGER_GOOGLE_CLIENT_ID` | optional; needed only for the in-app Drive card |
+
+If the Android secrets are missing, `Release Android` fails on the tag, but
+`Release Desktop` still publishes.
+
+### Step 3: Check the secrets before you tag
+
+Pick one of these two checks:
+
+- In GitHub: **Actions** → **Release preflight (secret presence check)** →
+  **Run workflow** → **Run workflow**. Wait for the run. A green run means
+  every secret is set and not empty. A red run lists the missing names.
+- Or on your machine with the GitHub CLI (`gh auth login` once):
+
+```bash
+scripts/check-release-secrets.sh zaidkhan005/TrulyTracking
+```
+
+Do not push the tag until one of these checks passes.
+
+### Step 4: Push the tag
+
+Tag the commit you want to release (usually the latest `main`):
+
+```bash
+git fetch origin
+git checkout main
+git reset --hard origin/main
+git tag -a v0.1.0 -m "FocusLedger v0.1.0"
+git push origin v0.1.0
+```
+
+Use a version higher than the one in `desktop/src-tauri/Cargo.toml` and
+`tauri.conf.json` if the app is already installed. For later releases bump
+both files, commit, then tag `v0.1.1`, `v0.2.0`, and so on.
+
+### Step 5: Watch the release
+
+1. Open **Actions** → **Release Desktop**. Three build jobs run
+   (`darwin-aarch64`, `darwin-x86_64`, `windows-x86_64`), then `publish`.
+2. Open the **Releases** page. The new release has
+   `focusledger-darwin-aarch64`, `focusledger-darwin-x86_64`,
+   `focusledger-windows-x86_64.exe`, their `.sig` files, and `latest.json`.
+   These are the raw binaries the updater uses; there is no `.dmg` or `.exe`
+   installer yet.
+3. If a job fails, open it and read the failing step. Send that log to fix it.
+4. Installed apps find the new version through
+   `releases/latest/download/latest.json` and verify it with the embedded
+   updater public key.
+
 ## Camera presence feature
 
 The presence engine is compiled only with the `camera` Cargo feature. `ci.yml`

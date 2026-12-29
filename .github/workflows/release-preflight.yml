@@ -1,0 +1,66 @@
+name: Release preflight (secret presence check)
+
+# Manual check to run BEFORE a `v*` tag is pushed. It confirms every secret
+# the release workflows need is present and not empty. Values are never
+# printed. The release workflows keep their own fingerprint gates.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-secrets:
+    name: Check required release secrets exist
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check secret presence
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          FOCUSLEDGER_UPDATER_PUBLIC_KEY: ${{ secrets.FOCUSLEDGER_UPDATER_PUBLIC_KEY }}
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_CERT_SHA256: ${{ secrets.MACOS_CERT_SHA256 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          required=(
+            TAURI_SIGNING_PRIVATE_KEY
+            TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+            FOCUSLEDGER_UPDATER_PUBLIC_KEY
+            MACOS_CERTIFICATE_P12_BASE64
+            MACOS_CERTIFICATE_PASSWORD
+            MACOS_CERT_SHA256
+            ANDROID_KEYSTORE_BASE64
+            ANDROID_KEYSTORE_PASSWORD
+            ANDROID_KEY_ALIAS
+            ANDROID_KEY_PASSWORD
+            ANDROID_CERT_SHA256
+          )
+          missing=0
+          for name in "${required[@]}"; do
+            if [ -n "${!name:-}" ]; then
+              echo "OK      $name"
+            else
+              echo "::error::Missing release secret: $name"
+              echo "MISSING $name"
+              missing=$((missing + 1))
+            fi
+          done
+          if [ -n "${FOCUSLEDGER_GOOGLE_CLIENT_ID:-}" ]; then
+            echo "OK      FOCUSLEDGER_GOOGLE_CLIENT_ID (optional)"
+          else
+            echo "-       FOCUSLEDGER_GOOGLE_CLIENT_ID (optional, not set)"
+          fi
+          if [ "$missing" -gt 0 ]; then
+            echo "FAILED: $missing required secret(s) missing. Do not push a v* tag yet."
+            exit 1
+          fi
+          echo "PASS: all required release secrets exist. You can push the v* tag."

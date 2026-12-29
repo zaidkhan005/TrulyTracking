@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "description": "FocusLedger canonical human-readable CSV backup format. Pure RFC 4180 text, never a binary archive.",
+  "encoding": "UTF-8 with BOM",
+  "line_endings": "CRLF",
+  "timestamp_format": "ISO-8601 UTC (YYYY-MM-DDTHH:MM:SS.sssZ)",
+  "formula_injection_escaping": {
+    "leading_characters": ["=", "+", "-", "@"],
+    "escape": "prefix with a single apostrophe (')",
+    "round_trip": "literal leading apostrophes are doubled on export and folded back on import"
+  },
+  "time_zone": "UTC",
+  "logical_day": "04:00:00 local to 03:59:59 next local day",
+  "files": {
+    "focusledger_daily_receipts.csv": [
+      "study_date",
+      "gross_desk_min",
+      "away_breaks_min",
+      "phone_leakage_min",
+      "true_net_focus_min",
+      "focus_density_pct",
+      "longest_flow_min",
+      "phone_glances",
+      "energy_tag"
+    ],
+    "focusledger_intervals.csv": [
+      "interval_id",
+      "device_id",
+      "start_utc",
+      "end_utc",
+      "category",
+      "app_or_domain",
+      "window_title",
+      "source"
+    ],
+    "focusledger_site_rules.csv": [
+      "rule_key",
+      "type",
+      "label",
+      "soft_cap_min_per_hr",
+      "updated_utc"
+    ],
+    "focusledger_course_shelf.csv": [
+      "playlist_or_video_id",
+      "title",
+      "url",
+      "last_position_sec",
+      "verified_watch_min",
+      "completed",
+      "updated_utc"
+    ]
+  },
+  "enums": {
+    "category": [
+      "study",
+      "utility",
+      "distraction",
+      "away_break",
+      "phone_leakage",
+      "split_attention",
+      "sensor_offline",
+      "desk_paper",
+      "unclassified"
+    ],
+    "source": [
+      "live_desktop",
+      "live_camera",
+      "live_phone",
+      "usagestats_backfill",
+      "amnesty"
+    ],
+    "rule_type": ["domain", "app"],
+    "rule_label": ["Study", "Utility", "Distraction", "Ignore"],
+    "energy_tag": ["High Energy", "Steady", "Tired", "Burned Out"]
+  },
+  "locked_rules": [
+    { "rule_key": "youtube.com", "type": "domain", "label": "Distraction", "locked": true },
+    { "rule_key": "youtu.be", "type": "domain", "label": "Distraction", "locked": true }
+  ]
+}

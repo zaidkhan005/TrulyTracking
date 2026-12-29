@@ -1,0 +1,32 @@
+# Build output
+/desktop/node_modules/
+/desktop/dist/
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+*.iml
+.idea/
+.vscode/
+
+# Local data and secrets
+*.db
+*.db-wal
+*.db-shm
+*.bak
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+.env
+.env.*
+/backups/
+/out-backup/
+/out/
+
+# OS noise
+.DS_Store
+Thumbs.db

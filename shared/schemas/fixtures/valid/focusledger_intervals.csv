@@ -1,0 +1,7 @@
+﻿interval_id,device_id,start_utc,end_utc,category,app_or_domain,window_title,source
+desk-mac:1768017600000:live_desktop,desk-mac,2026-01-10T04:00:00.000Z,2026-01-10T04:55:00.000Z,study,docs.google.com,Thesis — Chapter 2,live_desktop
+desk-mac:1768020300000:live_camera,desk-mac,2026-01-10T04:45:00.000Z,2026-01-10T04:50:00.000Z,away_break,camera,,live_camera
+pixel-9:1768020600000:live_phone,pixel-9,2026-01-10T04:50:00.000Z,2026-01-10T04:55:00.000Z,phone_leakage,instagram,,live_phone
+desk-mac:1768020900000:live_desktop,desk-mac,2026-01-10T04:55:00.000Z,2026-01-10T05:25:00.000Z,study,docs.google.com,Thesis — Chapter 2 (cont.),live_desktop
+desk-mac:1768104000000:live_desktop,desk-mac,2026-01-11T04:00:00.000Z,2026-01-11T05:00:00.000Z,study,docs.google.com,Thesis — Chapter 3,live_desktop
+desk-mac:1768107600000:live_desktop,desk-mac,2026-01-11T05:00:00.000Z,2026-01-11T05:10:00.000Z,distraction,youtube.com,A talk I should not open,live_desktop

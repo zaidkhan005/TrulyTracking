@@ -1,0 +1,86 @@
+name: Release Android (one-tap update, same signing key forever)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v4
+      - name: Install Android platform and build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Decode permanent keystore (secret only, never committed)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 is not configured"; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/focusledger-release.jks"
+
+      - name: Certificate fingerprint gate
+        id: fingerprint
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          EXPECTED: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          test -n "$EXPECTED" || { echo "::error::ANDROID_CERT_SHA256 is not configured"; exit 1; }
+          ACTUAL=$(keytool -list -v -keystore "$RUNNER_TEMP/focusledger-release.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" \
+            | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          EXPECTED_NORM=$(echo "$EXPECTED" | tr -d ':' | tr '[:lower:]' '[:upper:]')
+          if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$EXPECTED_NORM" ]; then
+            echo "::error::Signing certificate fingerprint mismatch. Refusing to publish an update that cannot install in place."
+            echo "expected=$EXPECTED_NORM actual=$ACTUAL"
+            exit 1
+          fi
+          echo "fingerprint_ok=true" >> "$GITHUB_OUTPUT"
+          echo "SHA-256: $ACTUAL"
+
+      - name: Build signed release APK
+        env:
+          FOCUSLEDGER_KEYSTORE_FILE: ${{ runner.temp }}/focusledger-release.jks
+          FOCUSLEDGER_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FOCUSLEDGER_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FOCUSLEDGER_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle -p android assembleRelease --no-daemon
+
+      - name: Verify built APK uses the same certificate
+        env:
+          EXPECTED: ${{ secrets.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          APK=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+          test -n "$APK"
+          APK_CERT=$(apksigner verify --print-certs "$APK" | awk -F': ' '/SHA-256 digest/{print $2; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          EXPECTED_NORM=$(echo "$EXPECTED" | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if [ "$APK_CERT" != "$EXPECTED_NORM" ]; then
+            echo "::error::Built APK certificate does not match the permanent fingerprint."
+            exit 1
+          fi
+          cp "$APK" "focusledger-${GITHUB_REF_NAME}.apk"
+          sha256sum "focusledger-${GITHUB_REF_NAME}.apk" > "focusledger-${GITHUB_REF_NAME}.apk.sha256"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            focusledger-${{ github.ref_name }}.apk
+            focusledger-${{ github.ref_name }}.apk.sha256

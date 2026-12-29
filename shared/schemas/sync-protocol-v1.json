@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://focusledger.local/schemas/sync-protocol-v1.json",
+  "title": "FocusLedger LAN/Tailscale Sync Protocol v1",
+  "version": 1,
+  "description": "JSON envelopes carried over HTTP on port 4321. All device-to-desktop requests carry X-Focus-Token and an HMAC-SHA256 timestamp header. CSV payloads are canonical 4-CSV files, never zip archives.",
+  "$defs": {
+    "hmac_headers": {
+      "type": "object",
+      "required": ["X-Focus-Token", "X-Focus-Timestamp", "X-Focus-Signature"],
+      "properties": {
+        "X-Focus-Token": { "type": "string", "description": "256-bit pairing token from the QR code." },
+        "X-Focus-Timestamp": { "type": "string", "pattern": "^[0-9]+$", "description": "UTC epoch milliseconds; rejected outside a 5 minute skew." },
+        "X-Focus-Signature": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "hex(HMAC-SHA256(token, timestamp + '.' + raw_body))" }
+      }
+    },
+    "pairing_qr": {
+      "type": "object",
+      "required": ["device_id", "port", "token"],
+      "properties": {
+        "device_id": { "type": "string", "minLength": 1 },
+        "mdns_host": { "type": "string" },
+        "tailscale_ip": { "type": "string" },
+        "port": { "const": 4321 },
+        "token": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "phone_ping": {
+      "type": "object",
+      "required": ["device_id", "unlocked_utc"],
+      "properties": {
+        "device_id": { "type": "string" },
+        "unlocked_utc": { "type": "integer" },
+        "foreground_package": { "type": "string" }
+      }
+    },
+    "phone_ping_response": {
+      "type": "object",
+      "required": ["study_active", "grace_sec", "server_utc"],
+      "properties": {
+        "study_active": { "type": "boolean" },
+        "grace_sec": { "const": 15 },
+        "server_utc": { "type": "integer" },
+        "clock_offset_ms": { "type": "integer" }
+      }
+    },
+    "sync_batch": {
+      "type": "object",
+      "required": ["protocol", "device_id", "batch_id", "intervals", "glances"],
+      "properties": {
+        "protocol": { "const": 1 },
+        "device_id": { "type": "string" },
+        "batch_id": { "type": "string" },
+        "sent_utc": { "type": "integer" },
+        "intervals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["interval_id", "start_utc", "end_utc", "category", "app_or_domain", "source"],
+            "properties": {
+              "interval_id": { "type": "string" },
+              "start_utc": { "type": "integer" },
+              "end_utc": { "type": "integer" },
+              "category": { "enum": ["study", "utility", "distraction", "away_break", "phone_leakage", "split_attention", "sensor_offline", "desk_paper", "unclassified"] },
+              "app_or_domain": { "type": "string" },
+              "window_title": { "type": ["string", "null"] },
+              "source": { "enum": ["live_phone", "usagestats_backfill"] }
+            }
+          }
+        },
+        "glances": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["glance_id", "utc_ts"],
+            "properties": {
+              "glance_id": { "type": "string" },
+              "utc_ts": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    "csv_transfer": {
+      "type": "object",
+      "required": ["protocol", "device_id", "files"],
+      "properties": {
+        "protocol": { "const": 1 },
+        "device_id": { "type": "string" },
+        "files": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "focusledger_daily_receipts.csv": { "type": "string", "contentEncoding": "base64" },
+            "focusledger_intervals.csv": { "type": "string", "contentEncoding": "base64" },
+            "focusledger_site_rules.csv": { "type": "string", "contentEncoding": "base64" },
+            "focusledger_course_shelf.csv": { "type": "string", "contentEncoding": "base64" }
+          }
+        }
+      }
+    }
+  },
+  "routes": [
+    { "method": "GET", "path": "/api/v1/health", "auth": false, "response": { "status": "ok", "service": "focusledger", "protocol": 1 } },
+    { "method": "POST", "path": "/api/v1/pair/confirm", "auth": "pairing_token", "body": { "$ref": "#/$defs/pairing_qr" } },
+    { "method": "POST", "path": "/api/v1/phone/ping", "auth": "hmac", "body": { "$ref": "#/$defs/phone_ping" }, "response": { "$ref": "#/$defs/phone_ping_response" } },
+    { "method": "POST", "path": "/api/v1/sync/batch", "auth": "hmac", "body": { "$ref": "#/$defs/sync_batch" } },
+    { "method": "GET", "path": "/api/v1/backup/export", "auth": "hmac", "response": { "$ref": "#/$defs/csv_transfer" } },
+    { "method": "POST", "path": "/api/v1/backup/import", "auth": "hmac", "body": { "$ref": "#/$defs/csv_transfer" } }
+  ]
+}
